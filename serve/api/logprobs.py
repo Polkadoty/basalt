@@ -88,8 +88,9 @@ class Channels:
     thinking's close, block framing tokens and the blank after thinking are in neither text and are left out, so each
     channel's entries join to its text (a call's entries are its tokens as the model wrote them, markup included)."""
 
-    def __init__(self, thinking: bool):
+    def __init__(self, thinking: bool, *, leading_blanks: str | None = None):
         self.thinking, self.pending, self.frame, self.calls, self.answered, self.last = thinking, [], [], 0, False, None
+        self.leading_blanks = leading_blanks
 
     def _drop_tag(self, entry: dict | None) -> None:
         """Drop held pieces of a split closing tag from pending; keep any earlier real text (e.g. whitespace)."""
@@ -178,8 +179,8 @@ class Channels:
         if channel == "tool" and index is None:
             index = self.calls
         out, self.pending = self.pending, []
-        if channel == "content" and self.thinking and not self.answered:
-            while out and not out[0]["token"].strip():   # the blank between the thinking and the answer
+        if channel == "content" and not self.answered and (self.thinking or self.leading_blanks):
+            while out and not out[0]["token"].strip(self.leading_blanks):
                 out.pop(0)
         self.answered = self.answered or channel == "content"
         self.last = (channel, index if channel == "tool" else None)

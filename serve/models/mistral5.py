@@ -217,6 +217,8 @@ class Mistral5Parser:
     with [THINK] and closes it with [/THINK]; a call is [TOOL_CALLS]NAME[ARGS] then its arguments as one JSON object,
     up to the next call or the reply's end. Text that may still grow into a marker is held back."""
 
+    leading_blanks = "\n"                 # only newlines are framing, including on a fresh retry
+
     def __init__(self, thinking: bool = True, tools: list[dict] | None = None, stream_tools: bool = True, *, marked: bool = False):
         self.state = "content"
         self.buf = ""
@@ -238,7 +240,7 @@ class Mistral5Parser:
         if not text:
             return
         if kind == "content" and self.lead:
-            text = text.lstrip("\n")
+            text = text.lstrip(self.leading_blanks)
             if not text:
                 return
             self.lead = False

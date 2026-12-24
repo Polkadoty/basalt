@@ -172,6 +172,7 @@ apart. A user turn of text and then one picture is rendered with the picture fir
   to answer text. If all calls were rejected and one swallowed a second `[TOOL_CALLS]` and `[ARGS]` control-token
   header, the server leaves the rejected calls out of the retry prompt, keeps the preceding reasoning and prose,
   and asks the model to try again once. Neither fragment runs. A valid call anywhere in the reply prevents the retry.
+  If the retry ends without answer text or a call, the original rejected calls appear once as text.
   The retry needs room for the note and at least 64 more tokens, with no forced call or stop strings.
   If the server already closed the thinking block, it keeps the text fallback. Quoting the same characters
   as ordinary text is fine.

@@ -97,12 +97,15 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceStre
         parser_done = False                            # the retry finished the parser early
         deferred_evs = []                              # final parser events held until logprobs flush
         detok, n, finish = Detokenizer(self.tok, self.marks), 0, "length"
-        lp_channels = LogprobChannels(thinking) if (sampling or {}).get(LOGPROBS_KEY) is not None else None
+        lp_channels = None
+        if (sampling or {}).get(LOGPROBS_KEY) is not None:
+            lp_channels = LogprobChannels(thinking, leading_blanks=getattr(parser, "leading_blanks", None))
         thinking_n = 0                                 # tokens written while thinking
         wrap_up = None                                 # why the server closed the thinking itself: "budget" or "loop"
         answered = False                               # any content or tool event emitted (for block-structured dialects)
         call_start = None                              # first buffered call in this reply, across passes
         rejected = []                                  # earlier rejected calls and their logprobs, in wire order
+        retry_fallback = None                          # rejected spans until the retry supplies a replacement
         stop_list = stop_strings(sampling)
         stops = StopMatcher(stop_list) if stop_list else None
 
@@ -556,7 +559,11 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceStre
                                 if room_left - len(extra) >= TOOL_RETRY_MIN_ROOM:
                                     if rewrite:
                                         discarded = [ev for channel, ev in rejected if channel == "event"]
-                                        rejected.clear()
+                                        # A new parser starts a new answer. Keep the original channels for fallback.
+                                        retry_fallback = len(hold.sent), rejected, lp_channels, deferred_evs
+                                        if lp_channels is not None:
+                                            lp_channels = LogprobChannels(thinking, leading_blanks=lp_channels.leading_blanks)
+                                        rejected = []
                                         retry_evs, dropped = [], "".join(ev.text or "" for ev in discarded + deferred_evs)
                                     else:
                                         retry_evs = deferred_evs + hold.split(dead[0])
@@ -697,6 +704,15 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceStre
                 yield "logprobs", item
         for ev in last_evs:
             yield "event", ev
+        if retry_fallback is not None and not hold.calls and finish in ("stop", "length"):
+            sent, earlier, original, events = retry_fallback
+            if len(hold.sent) == sent:                 # progress before the retry is not a replacement
+                yield from earlier
+                if original is not None:
+                    for item in original.finish(events):
+                        yield "logprobs", item
+                for ev in events:
+                    yield "event", ev
         if stops is not None and stops.hit is None and stops.held:
             yield "event", Event("content", stops.flush())     # the held tail was not a stop string
         # prompt_tokens: the engine's count, now known; a text prompt's length before the engine reads it is an estimate
